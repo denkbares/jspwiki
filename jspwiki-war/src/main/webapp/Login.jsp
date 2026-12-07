@@ -156,12 +156,13 @@
 
         // If wiki page was "Login", redirect to main, otherwise use the page supplied
         String redirectPage = request.getParameter( "redirect" );
-        if( !wiki.getManager( PageManager.class ).wikiPageExists( redirectPage ) ) {
+        if( redirectPage == null || redirectPage.trim().isEmpty()
+                || !wiki.getManager( PageManager.class ).wikiPageExists( redirectPage ) ) {
             redirectPage = wiki.getFrontPage();
         }
 
 		// If not allowed on the redirect page, also redirect to main
-		PagePermission pp = PermissionFactory.getPagePermission(redirectPage, "view");
+		PagePermission pp = PermissionFactory.getPagePermission( Wiki.contents().page( wiki, redirectPage ), PagePermission.VIEW_ACTION );
 		if (!wiki.getManager( AuthorizationManager.class ).checkPermission(wikiSession, pp)) {
 			redirectPage = wiki.getFrontPage();
 		}
