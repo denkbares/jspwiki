@@ -43,6 +43,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -305,10 +307,16 @@ public class BasicAttachmentProvider implements AttachmentProvider {
 	 * Note that it WILL overwrite any previous properties.
 	 */
 	private void putPageProperties(final Attachment att, final Properties properties) throws IOException, ProviderException {
-		final File attDir = findAttachmentDir(att);
-		final File propertyFile = new File(attDir, PROPERTY_FILE);
-		try (final OutputStream out = Files.newOutputStream(propertyFile.toPath())) {
-			properties.store(out, " JSPWiki page properties for " + att.getName() + ". DO NOT MODIFY!");
+		final File destination = getPropertiesFile(att);
+		final Path staged = Files.createTempFile(destination.getParentFile().getParentFile().toPath(), ".attachment-properties-", ".tmp");
+		try {
+			try (OutputStream out = Files.newOutputStream(staged)) {
+				properties.store(out, " JSPWiki page properties for " + att.getName() + ". DO NOT MODIFY!");
+			}
+			Files.move(staged, destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+		}
+		finally {
+			Files.deleteIfExists(staged);
 		}
 	}
 
@@ -352,30 +360,42 @@ public class BasicAttachmentProvider implements AttachmentProvider {
 			// make sure to use the right extension in the correct case, independent of file system case-sensitivity settings
 			String extension = pages == null || pages.length == 0 ? getFileExtension(att.getFileName()) : getFileExtension(pages[pages.length - 1]);
 			final File newfile = new File(attDir, versionNumber + "." + extension);
-			try (final OutputStream out = Files.newOutputStream(newfile.toPath())) {
-				LOG.debug("Uploading attachment " + att.getFileName() + " to page " + att.getParentName());
-				LOG.debug("Saving attachment contents to " + newfile.getAbsolutePath());
-				FileUtil.copyContents(data, out);
-
-				final Properties props = getPageProperties(att);
-
-				String author = att.getAuthor();
-				if (author == null) {
-					author = "unknown"; // FIXME: Should be localized, but cannot due to missing WikiContext
-				}
-				props.setProperty(authorKey(versionNumber), author);
-				addVersionDate(ZonedDateTime.now(), versionNumber, props);
-
-				final String changeNote = att.getAttribute(Page.CHANGENOTE);
-				if (changeNote != null) {
-					props.setProperty(changeNoteKey(versionNumber), changeNote);
+			// Keep temporary files outside the revision directory, whose entries determine the latest version.
+			final Path staged = Files.createTempFile(attDir.getParentFile().toPath(), ".attachment-upload-", ".tmp");
+			try {
+				try (OutputStream out = Files.newOutputStream(staged)) {
+					FileUtil.copyContents(data, out);
 				}
 
-				putPageProperties(att, props);
+				File propertyFile = getPropertiesFile(att);
+				boolean hadProperties = propertyFile.exists();
+				Properties previous = loadProperties(propertyFile);
+				Properties updated = new Properties();
+				updated.putAll(previous);
+				updated.setProperty(authorKey(versionNumber), Objects.toString(att.getAuthor(), "unknown"));
+				addVersionDate(ZonedDateTime.now(), versionNumber, updated);
+				String changeNote = att.getAttribute(Page.CHANGENOTE);
+				if (changeNote == null) updated.remove(changeNoteKey(versionNumber));
+				else updated.setProperty(changeNoteKey(versionNumber), changeNote);
+
+				// A numbered file makes the revision visible, so publish it only after its metadata is complete.
+				putPageProperties(att, updated);
+				try {
+					Files.move(staged, newfile.toPath());
+				}
+				catch (IOException publicationFailure) {
+					try {
+						if (hadProperties) putPageProperties(att, previous);
+						else Files.deleteIfExists(propertyFile.toPath());
+					}
+					catch (IOException | ProviderException rollbackFailure) {
+						publicationFailure.addSuppressed(rollbackFailure);
+					}
+					throw publicationFailure;
+				}
 			}
-			catch (final IOException e) {
-				LOG.error("Could not save attachment data: ", e);
-				throw (IOException) e.fillInStackTrace();
+			finally {
+				Files.deleteIfExists(staged);
 			}
 		}
 		finally {

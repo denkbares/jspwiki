@@ -30,9 +30,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Date;
 import java.util.List;
@@ -138,6 +142,73 @@ public class BasicAttachmentProviderTest {
     public void testGetAttachmentDataRaisesProviderExceptionIfInexistentFileOnDisk() {
         final Attachment att = Wiki.contents().attachment( m_engine, NAME1, "test1.txt" );
         Assertions.assertThrows( ProviderException.class, () -> m_provider.getAttachmentData( att ) );
+    }
+
+    @Test
+    public void failedUploadsLeaveOnlyCompletedRevisionsAfterReopening() throws Exception {
+        final Attachment att = Wiki.contents().attachment(m_engine, NAME1, "failed-upload.txt");
+        for (int completed = 0; completed <= 1; completed++) {
+            InputStream interrupted = new InputStream() {
+                private boolean started;
+                @Override public int read() throws IOException {
+                    throw new IOException("interrupted upload");
+                }
+                @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+                    if (started) throw new IOException("interrupted upload");
+                    started = true;
+                    bytes[offset] = 42;
+                    return 1;
+                }
+            };
+            Assertions.assertThrows(IOException.class, () -> m_provider.putAttachmentData(att, interrupted));
+            m_provider = new BasicAttachmentProvider();
+            m_provider.initialize(m_engine, m_engine.getWikiProperties());
+            List<Attachment> history = m_provider.getVersionHistory(att);
+            Assertions.assertEquals(completed, history.size());
+            if (completed > 0) {
+                Assertions.assertEquals("author 1", history.get(0).getAuthor());
+                try (InputStream in = m_provider.getAttachmentData(history.get(0))) {
+                    Assertions.assertEquals("complete 1", new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            int next = completed + 1;
+            att.setAuthor("author " + next);
+            m_provider.putAttachmentData(att, new ByteArrayInputStream(("complete " + next).getBytes(StandardCharsets.UTF_8)));
+            Assertions.assertEquals(next, m_provider.getVersionHistory(att).get(0).getVersion());
+        }
+    }
+
+    @Test
+    public void unreadableMetadataAbortsUploadBeforePublishingNewContents() throws Exception {
+        final Attachment att = Wiki.contents().attachment(m_engine, NAME1, "failed-metadata.txt");
+        att.setAuthor("first author");
+        m_provider.putAttachmentData(att, new ByteArrayInputStream(new byte[] {1}));
+        File page = m_provider.findPageDir(NAME1);
+        File dir = new File(page, att.getFileName() + BasicAttachmentProvider.ATTDIR_EXTENSION);
+        var metadata = new File(dir, BasicAttachmentProvider.PROPERTY_FILE).toPath();
+        byte[] original = Files.readAllBytes(metadata);
+        Files.delete(metadata);
+        Files.createDirectory(metadata);
+        try {
+            Assertions.assertThrows(IOException.class, () ->
+                    m_provider.putAttachmentData(att, new ByteArrayInputStream(new byte[] {2})));
+            try (var files = Files.list(dir.toPath())) {
+                Assertions.assertArrayEquals(new String[]{"1.txt", BasicAttachmentProvider.PROPERTY_FILE},
+                        files.map(path -> path.getFileName().toString()).sorted().toArray(String[]::new));
+            }
+            Assertions.assertArrayEquals(new String[]{dir.getName()}, page.list());
+        }
+        finally {
+            Files.delete(metadata);
+            Files.write(metadata, original);
+        }
+        m_provider = new BasicAttachmentProvider();
+        m_provider.initialize(m_engine, m_engine.getWikiProperties());
+        Assertions.assertEquals(1, m_provider.getVersionHistory(att).size());
+        Assertions.assertEquals("first author", m_provider.getVersionHistory(att).get(0).getAuthor());
+        try (InputStream input = m_provider.getAttachmentData(m_provider.getVersionHistory(att).get(0))) {
+            Assertions.assertArrayEquals(new byte[] {1}, input.readAllBytes());
+        }
     }
 
     ConditionFactory awaitility() {
