@@ -45,21 +45,24 @@ public final class Release {
     public static final String     APPNAME       = "JSPWiki";
 
     /**
-     *  This should be empty when doing a release - otherwise keep it as "-git-" so that whenever someone checks out the code, they know
-     *  it is a bleeding-edge version.  Other possible values are "-alpha-" and "-beta-" for alpha and beta versions, respectively.
-     *  <p>
-     *  If the POSTFIX is empty, it is not added to the version string.
+     *  The Maven version of this build, in the denkbares scheme &lt;year&gt;.&lt;release&gt;[.&lt;fix&gt;][-SNAPSHOT]
+     *  (e.g. 2026.9-SNAPSHOT, 2026.9, 2026.9.1). It is kept equal to the version in the POMs, so a version bump that
+     *  replaces the version string updates it as well; ReleaseTest fails the build if the two differ. The numbers below
+     *  are derived from it. Being numerical, the comparisons order the former Apache versions (3.0.0, 3.0.1) before
+     *  2026.9, and 2026.9 before 2026.10 and 2027.1.
      */
-    private static final String    POSTFIX       = "";
+    private static final String    MAVEN_VERSION = "2026.9-SNAPSHOT";
 
-    /** The JSPWiki major version. */
-    public static final int        VERSION       = 3;
+    private static final int[]     NUMBERS       = numbers( MAVEN_VERSION );
 
-    /** The JSPWiki revision. */
-    public static final int        REVISION      = 0;
+    /** The JSPWiki major version, the year in the denkbares scheme. */
+    public static final int        VERSION       = NUMBERS[ 0 ];
 
-    /** The minor revision.  */
-    public static final int        MINORREVISION = 1;
+    /** The JSPWiki revision, the release within the year in the denkbares scheme. */
+    public static final int        REVISION      = NUMBERS[ 1 ];
+
+    /** The minor revision, the fix number in the denkbares scheme (0 if the version has none). */
+    public static final int        MINORREVISION = NUMBERS[ 2 ];
 
     /** The build number/identifier.  This is a String as opposed to an integer, just so that people can add other identifiers to it.
      * The build number is incremented every time a committer checks in code, and reset when a release is made.
@@ -72,17 +75,41 @@ public final class Release {
     public static final String     BUILD         = "";
 
     /**
-     *  This is the generic version string you should use when printing out the version.  It is of
-     *  the form "VERSION.REVISION.MINORREVISION[-POSTFIX][-BUILD]".
+     *  This is the generic version string you should use when printing out the version: the Maven version, e.g.
+     *  "2026.9-SNAPSHOT", followed by BUILD if that is not empty.
      */
-    public static final String     VERSTR        = VERSION + "." +
-                                                   REVISION + "." +
-                                                   MINORREVISION +
-                                                   POSTFIX +
-                                                   BUILD;
+    public static final String     VERSTR        = MAVEN_VERSION + BUILD;
 
     /** Private constructor prevents instantiation. */
     private Release() {
+    }
+
+    /** The first three numbers of a version string, missing ones as 0, e.g. 2026.9-SNAPSHOT gives 2026, 9, 0. */
+    private static int[] numbers( final String version ) {
+        final int[] numbers = new int[ 3 ];
+        final String[] components = StringUtils.split( version, VERSION_SEPARATORS );
+        for( int i = 0; i < numbers.length && i < components.length && StringUtils.isNumeric( components[ i ] ); i++ ) {
+            numbers[ i ] = Integer.parseInt( components[ i ] );
+        }
+        return numbers;
+    }
+
+    /**
+     *  The numbers of a requested version. Missing components count as equal to this release's, and so do those after
+     *  the first non-numeric one, e.g. the fix number of 2026.9-SNAPSHOT.
+     *
+     *  @throws IllegalArgumentException If the version does not start with a number.
+     */
+    private static int[] requested( final String version ) throws IllegalArgumentException {
+        final int[] requested = { VERSION, REVISION, MINORREVISION };
+        final String[] components = StringUtils.split( version, VERSION_SEPARATORS );
+        if( components.length > 0 && !StringUtils.isNumeric( components[ 0 ] ) ) {
+            throw new IllegalArgumentException( "Not a version: " + version );
+        }
+        for( int i = 0; i < requested.length && i < components.length && StringUtils.isNumeric( components[ i ] ); i++ ) {
+            requested[ i ] = Integer.parseInt( components[ i ] );
+        }
+        return requested;
     }
 
     /**
@@ -108,11 +135,10 @@ public final class Release {
         if( version == null ) {
         	return true;
         }
-        final String[] versionComponents = StringUtils.split( version, VERSION_SEPARATORS );
-        final int versionCompoLength = versionComponents.length;
-        final int reqVersion       = versionCompoLength > 0 ? Integer.parseInt( versionComponents[0] ) : Release.VERSION;
-        final int reqRevision      = versionCompoLength > 1 ? Integer.parseInt( versionComponents[1] ) : Release.REVISION;
-        final int reqMinorRevision = versionCompoLength > 2 ? Integer.parseInt( versionComponents[2] ) : Release.MINORREVISION;
+        final int[] requested = requested( version );
+        final int reqVersion       = requested[ 0 ];
+        final int reqRevision      = requested[ 1 ];
+        final int reqMinorRevision = requested[ 2 ];
 
         if( VERSION == reqVersion ) {
             if( REVISION == reqRevision ) {
@@ -139,11 +165,10 @@ public final class Release {
         	return true;
         }
 
-        final String[] versionComponents = StringUtils.split( version, VERSION_SEPARATORS );
-        final int versionCompoLength = versionComponents.length;
-        final int reqVersion       = versionCompoLength > 0 ? Integer.parseInt( versionComponents[0] ) : Release.VERSION;
-        final int reqRevision      = versionCompoLength > 1 ? Integer.parseInt( versionComponents[1] ) : Release.REVISION;
-        final int reqMinorRevision = versionCompoLength > 2 ? Integer.parseInt( versionComponents[2] ) : Release.MINORREVISION;
+        final int[] requested = requested( version );
+        final int reqVersion       = requested[ 0 ];
+        final int reqRevision      = requested[ 1 ];
+        final int reqMinorRevision = requested[ 2 ];
 
         if( VERSION == reqVersion ) {
             if( REVISION == reqRevision ) {

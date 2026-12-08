@@ -22,7 +22,7 @@
   <parent>
     <groupId>org.apache.jspwiki.it</groupId>
     <artifactId>jspwiki-knowwe-it-tests</artifactId>
-    <version>3.0.0-SNAPSHOT</version>
+    <version>2026.9-SNAPSHOT</version>
   </parent>
   
   <artifactId>jspwiki-knowwe-selenide-tests</artifactId>

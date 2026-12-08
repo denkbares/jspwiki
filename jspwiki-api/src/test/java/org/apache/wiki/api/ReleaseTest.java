@@ -19,6 +19,7 @@
 package org.apache.wiki.api;
 
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
@@ -37,7 +38,7 @@ public class ReleaseTest {
 
     @Test
     public void testNewer3() {
-        Assertions.assertFalse( Release.isNewerOrEqual( "10.0.0" ) );
+        Assertions.assertFalse( Release.isNewerOrEqual( ( Release.VERSION + 1 ) + ".0.0" ) );
     }
 
     @Test
@@ -88,7 +89,7 @@ public class ReleaseTest {
 
     @Test
     public void testOlder3() {
-        Assertions.assertTrue( Release.isOlderOrEqual( "10.0.0" ) );
+        Assertions.assertTrue( Release.isOlderOrEqual( ( Release.VERSION + 1 ) + ".0.0" ) );
     }
 
     @Test
@@ -131,6 +132,31 @@ public class ReleaseTest {
     public void testOlder9() {
         final String rel = "";
         Assertions.assertTrue( Release.isOlderOrEqual( rel ) );
+    }
+
+    @Test
+    public void testMatchesProjectVersion() {
+        final String projectVersion = System.getProperty( "maven.project.version" );
+        Assumptions.assumeTrue( projectVersion != null, "only set when run by Maven" );
+        Assertions.assertEquals( projectVersion, Release.VERSTR,
+                                 "Release.MAVEN_VERSION must be bumped together with the POM version" );
+    }
+
+    @Test
+    public void testDenkbaresVersionsAreOrdered() {
+        // the former Apache versions are older than any denkbares version
+        Assertions.assertTrue( Release.isNewerOrEqual( "3.0.0" ) );
+        Assertions.assertTrue( Release.isNewerOrEqual( "3.0.1" ) );
+        Assertions.assertFalse( Release.isOlderOrEqual( "3.0.1" ) );
+        // the next release of the year and the first release of the next year are newer
+        final String nextRelease = Release.VERSION + "." + ( Release.REVISION + 1 );
+        final String nextYear = ( Release.VERSION + 1 ) + ".1";
+        Assertions.assertFalse( Release.isNewerOrEqual( nextRelease ) );
+        Assertions.assertTrue( Release.isOlderOrEqual( nextRelease ) );
+        Assertions.assertFalse( Release.isNewerOrEqual( nextYear ) );
+        Assertions.assertTrue( Release.isOlderOrEqual( nextYear ) );
+        // a snapshot or fix of this release counts as this release
+        Assertions.assertTrue( Release.isNewerOrEqual( Release.VERSION + "." + Release.REVISION + "-SNAPSHOT" ) );
     }
 
 }
